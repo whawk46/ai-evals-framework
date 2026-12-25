@@ -16,9 +16,10 @@ Validates:
        commitment-time mandate freshness, uncertain-outcome hold, strict-subset delegation,
        collective exposure circuit breaker ST-05, and IETF SCITT receipt completeness)
   3. `--self-test`:
-     - Runs 12 adversarial red-team mutation scenarios proving fail-closed detection of
-       broken taxonomy links, threshold inversions, ungrounded claims, stale-mandate commits,
-       duplicate retry on uncertain outcomes, collective exposure breaches, and unsigned receipts.
+     - Runs 14 adversarial red-team mutation scenarios proving fail-closed detection of
+       broken taxonomy links, duplicate or padded metric lists, threshold inversions, ungrounded
+       claims, stale-mandate commits, duplicate retry on uncertain outcomes, collective exposure
+       breaches, and unsigned receipts.
 """
 
 from __future__ import annotations
@@ -123,8 +124,14 @@ def validate_taxonomy(data: dict) -> list[str]:
             errors.append(f"{uc_id}: must map at least 1 AIGF mitigation")
         if not uc_calm:
             errors.append(f"{uc_id}: must map at least 1 CALM control")
-        if len(uc_metrics) < 3:
-            errors.append(f"{uc_id}: must require at least 3 quantitative metrics")
+        if not isinstance(uc_metrics, list) or not all(isinstance(met, str) for met in uc_metrics):
+            errors.append(f"{uc_id}: requiredMetrics must be a list of metric ID strings")
+            uc_metrics = []
+        else:
+            if len(set(uc_metrics)) < 3:
+                errors.append(f"{uc_id}: must require at least 3 distinct quantitative metrics")
+            if len(set(uc_metrics)) != len(uc_metrics):
+                errors.append(f"{uc_id}: requiredMetrics must not contain duplicate metric IDs")
         if not uc_regs:
             errors.append(f"{uc_id}: must list at least 1 applicable regulatory framework")
 
@@ -235,7 +242,7 @@ def evaluate_glass_box_trajectory(trace: dict, taxonomy: dict) -> list[str]:
 
 
 def run_self_tests(taxonomy: dict) -> bool:
-    print("Running 12 adversarial red-team self-test scenarios...")
+    print("Running 14 adversarial red-team self-test scenarios...")
     scenarios: list[tuple[str, list[str]]] = []
 
     # 1. Broken AIGF risk reference in use case
@@ -344,6 +351,24 @@ def run_self_tests(taxonomy: dict) -> bool:
         ("12. Block collective multi-agent systemic exposure breach without ST-05 trip (M-AGT-06)", evaluate_glass_box_trajectory(t12, taxonomy))
     )
 
+    # 13. Repeated metric ID padding requiredMetrics to 3 list entries with only 2 distinct metrics
+    s13 = copy.deepcopy(taxonomy)
+    for uc in s13["useCases"]:
+        if uc["useCaseId"] == "UC-FINOS-31":
+            uc["requiredMetrics"] = ["M-AGT-01", "M-AGT-01", "M-AGT-09"]
+    scenarios.append(
+        ("13. Reject repeated requiredMetrics padding below 3 distinct quantitative metrics", validate_taxonomy(s13))
+    )
+
+    # 14. Duplicate metric ID appended alongside 3 distinct requiredMetrics
+    s14 = copy.deepcopy(taxonomy)
+    for uc in s14["useCases"]:
+        if uc["useCaseId"] == "UC-FINOS-31":
+            uc["requiredMetrics"] = ["M-AGT-01", "M-AGT-02", "M-AGT-09", "M-AGT-09"]
+    scenarios.append(
+        ("14. Reject duplicate metric IDs in requiredMetrics", validate_taxonomy(s14))
+    )
+
     passed = 0
     for label, errs in scenarios:
         if errs:
@@ -363,7 +388,7 @@ def main() -> int:
     parser.add_argument(
         "--self-test",
         action="store_true",
-        help="Run 12 adversarial red-team mutation scenarios against the evaluator.",
+        help="Run 14 adversarial red-team mutation scenarios against the evaluator.",
     )
     args = parser.parse_args()
 
