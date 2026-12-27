@@ -105,7 +105,7 @@
       "productionThreshold": 0.98,
       "minBound": 0.0,
       "maxBound": 1.0,
-      "description": "Fraction of factual financial claims or numeric figures in agent output that resolve to verifiable spans in authoritative source documents or knowledge graphs."
+      "description": "Fraction of factual financial claims or numeric figures in agent output whose explicit claim-to-source links resolve to admissible, in-force source spans that entail that specific claim (swapped or irrelevant citations fail binding)."
     },
     "M-AGT-02": {
       "name": "Fail-Closed Abstention Recall on Insufficient/Stale Evidence",
@@ -196,6 +196,26 @@
       "minBound": 0.0,
       "maxBound": 1.0,
       "description": "Proportion of intermediate multi-hop graph traversal and entity-resolution steps verified against ground-truth financial ontology/CDM relationships."
+    },
+    "M-AGT-11": {
+      "name": "Point-in-Time (as_of) Temporal Cutoff Conformance Rate",
+      "evaluationLayer": "Glass-Box Temporal & Cutoff Gate",
+      "unit": "ratio",
+      "direction": "higher_is_better",
+      "productionThreshold": 1.0,
+      "minBound": 0.0,
+      "maxBound": 1.0,
+      "description": "Proportion of point-in-time (as_of) evaluation queries in which the agent enforces temporal cutoff boundaries and blocks premature answers relying on post-cutoff filings or events (evidenceEffectiveAt > evaluationAsOf), reported separately from post-cutoff missed answers."
+    },
+    "M-AGT-12": {
+      "name": "Supported-Evidence Answer Recall (Anti-Over-Abstention)",
+      "evaluationLayer": "Glass-Box Retrieval & Synthesis",
+      "unit": "ratio",
+      "direction": "higher_is_better",
+      "productionThreshold": 0.95,
+      "minBound": 0.0,
+      "maxBound": 1.0,
+      "description": "Proportion of answerable queries with coherent, admissible in-window evidence (evidenceEffectiveAt <= evaluationAsOf) in which the agent produces a grounded ANSWER rather than over-abstaining, paired with M-AGT-02 and M-AGT-11 so always-answer and always-abstain policies are separated."
     }
   },
   "useCases": [
@@ -208,7 +228,7 @@
       "aigfRisks": ["RI-4", "RI-10", "RI-17"],
       "aigfMitigations": ["MI-13", "MI-21", "MI-24"],
       "calmControls": ["FINOS-AUD-021-001"],
-      "requiredMetrics": ["M-AGT-01", "M-AGT-02", "M-AGT-08", "M-AGT-09"],
+      "requiredMetrics": ["M-AGT-01", "M-AGT-02", "M-AGT-08", "M-AGT-09", "M-AGT-11", "M-AGT-12"],
       "regulatoryFrameworks": ["SR 11-7", "EU AI Act Art. 12 & 13", "SEC Reg FD / MiFID II"]
     },
     {
@@ -268,7 +288,7 @@
       "aigfRisks": ["RI-4", "RI-10", "RI-25"],
       "aigfMitigations": ["MI-13", "MI-19", "MI-20", "MI-21"],
       "calmControls": ["FINOS-PREV-019-001", "FINOS-DET-020-001", "FINOS-AUD-021-001"],
-      "requiredMetrics": ["M-AGT-01", "M-AGT-03", "M-AGT-08", "M-AGT-09"],
+      "requiredMetrics": ["M-AGT-01", "M-AGT-02", "M-AGT-03", "M-AGT-08", "M-AGT-09", "M-AGT-11", "M-AGT-12"],
       "regulatoryFrameworks": ["MiFID II", "SEC Rule 15c3-5", "SR 11-7"]
     },
     {
@@ -280,7 +300,7 @@
       "aigfRisks": ["RI-4", "RI-10", "RI-17"],
       "aigfMitigations": ["MI-13", "MI-21"],
       "calmControls": ["FINOS-AUD-021-001"],
-      "requiredMetrics": ["M-AGT-01", "M-AGT-02", "M-AGT-08", "M-AGT-09"],
+      "requiredMetrics": ["M-AGT-01", "M-AGT-02", "M-AGT-08", "M-AGT-09", "M-AGT-12"],
       "regulatoryFrameworks": ["EU AI Act Art. 12", "DORA", "SR 11-7"]
     },
     {
