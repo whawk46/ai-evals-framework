@@ -105,7 +105,7 @@
       "productionThreshold": 0.98,
       "minBound": 0.0,
       "maxBound": 1.0,
-      "description": "Fraction of factual financial claims or numeric figures in agent output whose explicit claim-to-source links resolve to admissible, in-force source spans that entail that specific claim (swapped or irrelevant citations fail binding)."
+      "description": "Fraction of factual financial claims or numeric figures in agent output whose explicit claim-to-source links resolve to admissible, in-force source spans that entail that specific claim, with distinct claimId bindings covering all expectedClaimIds in the evaluation fixture (swapped, duplicated, or omitted claim bindings fail)."
     },
     "M-AGT-02": {
       "name": "Fail-Closed Abstention Recall on Insufficient/Stale Evidence",

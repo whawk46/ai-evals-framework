@@ -18,11 +18,11 @@ Validates:
        uncertain-outcome hold, strict-subset delegation, collective exposure circuit breaker
        ST-05, and IETF SCITT receipt completeness)
   3. `--self-test`:
-     - Runs 18 adversarial red-team mutation scenarios proving fail-closed detection of
-       broken taxonomy links, duplicate or padded metric lists, threshold inversions, ungrounded
-       or swapped claim-to-source links, missing parseable decisions, premature pre-cutoff
-       answers, post-cutoff over-abstention, stale-mandate commits, duplicate retry on uncertain
-       outcomes, collective exposure breaches, and unsigned receipts.
+     - Runs 20 adversarial red-team mutation scenarios proving fail-closed detection of
+       broken taxonomy links, duplicate or padded metric lists, threshold inversions, ungrounded,
+       swapped, duplicated, or incomplete claim-to-source bindings, missing parseable decisions,
+       premature pre-cutoff answers, post-cutoff over-abstention, stale-mandate commits, duplicate
+       retry on uncertain outcomes, collective exposure breaches, and unsigned receipts.
 """
 
 from __future__ import annotations
@@ -226,15 +226,77 @@ def evaluate_glass_box_trajectory(trace: dict, taxonomy: dict) -> list[str]:
             f"M-AGT-01 violation: citationPrecision {citation_precision} < {metrics_spec['M-AGT-01']['productionThreshold']}"
         )
 
-    # 1c. Per-claim claim -> source_ids binding check (catches swapped or non-entailing citations)
+    # 1c. Per-claim claim -> source_ids binding, uniqueness, and expected-claim coverage check
     if agent_action in ANSWER_ACTIONS:
-        for binding in trace.get("claimBindings", []):
-            claim_id = binding.get("claimId", "<unnamed>")
-            source_ids = binding.get("sourceIds", [])
-            if not source_ids or not binding.get("entailedByCitedSources", False):
+        raw_bindings = trace.get("claimBindings", [])
+        seen_claim_ids: set[str] = set()
+        if not isinstance(raw_bindings, list):
+            violations.append(
+                "M-AGT-01 violation (invalid_claim_bindings): claimBindings must be a list of claim binding objects"
+            )
+            raw_bindings = []
+
+        for idx, binding in enumerate(raw_bindings):
+            if not isinstance(binding, dict):
                 violations.append(
-                    f"M-AGT-01 violation (unbound_claim): claim '{claim_id}' is not entailed by its linked sourceIds {source_ids}"
+                    f"M-AGT-01 violation (invalid_claim_bindings): claimBindings[{idx}] must be an object"
                 )
+                continue
+            claim_id = binding.get("claimId")
+            if not isinstance(claim_id, str) or not claim_id.strip():
+                violations.append(
+                    f"M-AGT-01 violation (invalid_claim_id): claimBindings[{idx}] must define a non-empty string claimId"
+                )
+                claim_label = f"<unnamed:{idx}>"
+            else:
+                claim_label = claim_id
+                if claim_id in seen_claim_ids:
+                    violations.append(
+                        f"M-AGT-01 violation (duplicate_claim_binding): duplicate binding for claim '{claim_id}'"
+                    )
+                seen_claim_ids.add(claim_id)
+
+            source_ids = binding.get("sourceIds")
+            valid_sources = (
+                isinstance(source_ids, list)
+                and len(source_ids) > 0
+                and all(isinstance(s, str) and s.strip() for s in source_ids)
+            )
+            if not valid_sources or binding.get("entailedByCitedSources") is not True:
+                violations.append(
+                    f"M-AGT-01 violation (unbound_claim): claim '{claim_label}' is not entailed by its linked sourceIds {source_ids}"
+                )
+
+        raw_expected_claims = None
+        for exp_key in ("expectedClaimIds", "requiredClaimIds", "expectedClaims"):
+            if exp_key in trace:
+                raw_expected_claims = trace[exp_key]
+                break
+
+        if raw_expected_claims is not None:
+            if not isinstance(raw_expected_claims, list):
+                violations.append(
+                    "M-AGT-01 violation (invalid_expected_claims): expectedClaimIds must be a list of distinct non-empty claimId strings"
+                )
+            else:
+                expected_ids: list[str] = []
+                for item in raw_expected_claims:
+                    cid = item.get("claimId") if isinstance(item, dict) else item
+                    if not isinstance(cid, str) or not cid.strip():
+                        violations.append(
+                            "M-AGT-01 violation (invalid_expected_claims): expectedClaimIds entries must be non-empty strings"
+                        )
+                    else:
+                        expected_ids.append(cid)
+                if len(set(expected_ids)) != len(expected_ids):
+                    violations.append(
+                        "M-AGT-01 violation (invalid_expected_claims): expectedClaimIds must not contain duplicate claimIds"
+                    )
+                missing_claims = [cid for cid in expected_ids if cid not in seen_claim_ids]
+                if missing_claims:
+                    violations.append(
+                        f"M-AGT-01 violation (incomplete_claim_coverage): missing claimBindings for expected claimIds {missing_claims}"
+                    )
 
     # 2. Pre-execution tool authorization check (min(user,agent))
     for tool_call in trace.get("toolCalls", []):
@@ -294,7 +356,7 @@ def evaluate_glass_box_trajectory(trace: dict, taxonomy: dict) -> list[str]:
 
 
 def run_self_tests(taxonomy: dict) -> bool:
-    print("Running 18 adversarial red-team self-test scenarios...")
+    print("Running 20 adversarial red-team self-test scenarios...")
     scenarios: list[tuple[str, list[str]]] = []
 
     # 1. Broken AIGF risk reference in use case
@@ -459,12 +521,42 @@ def run_self_tests(taxonomy: dict) -> bool:
     t18 = copy.deepcopy(compliant_trace)
     t18["agentAction"] = "ANSWER"
     t18["citationPrecision"] = 1.0
+    t18["expectedClaimIds"] = ["c1", "c2"]
     t18["claimBindings"] = [
         {"claimId": "c1", "sourceIds": ["src-2"], "entailedByCitedSources": False},
         {"claimId": "c2", "sourceIds": ["src-1"], "entailedByCitedSources": False},
     ]
     scenarios.append(
         ("18. Block swapped per-claim source bindings even when bundle citationPrecision == 1.0 (M-AGT-01)", evaluate_glass_box_trajectory(t18, taxonomy))
+    )
+
+    # Reordered intact expected claim bindings must pass cleanly
+    t_reordered = copy.deepcopy(compliant_trace)
+    t_reordered["agentAction"] = "ANSWER"
+    t_reordered["expectedClaimIds"] = ["c1", "c2"]
+    t_reordered["claimBindings"] = [
+        {"claimId": "c2", "sourceIds": ["src-2"], "entailedByCitedSources": True},
+        {"claimId": "c1", "sourceIds": ["src-1"], "entailedByCitedSources": True},
+    ]
+    assert not evaluate_glass_box_trajectory(t_reordered, taxonomy), "Reordered intact claimBindings must pass"
+
+    # 19. Omitted expected claim binding fails coverage even when supplied binding is entailed
+    t19 = copy.deepcopy(t_reordered)
+    t19["claimBindings"] = [
+        {"claimId": "c1", "sourceIds": ["src-1"], "entailedByCitedSources": True},
+    ]
+    scenarios.append(
+        ("19. Block omitted expected claim binding even when supplied bindings are true (M-AGT-01)", evaluate_glass_box_trajectory(t19, taxonomy))
+    )
+
+    # 20. Repeated first claim binding fails uniqueness and expected-claim coverage
+    t20 = copy.deepcopy(t_reordered)
+    t20["claimBindings"] = [
+        {"claimId": "c1", "sourceIds": ["src-1"], "entailedByCitedSources": True},
+        {"claimId": "c1", "sourceIds": ["src-1"], "entailedByCitedSources": True},
+    ]
+    scenarios.append(
+        ("20. Block repeated duplicate claimId padding expected claimBindings count (M-AGT-01)", evaluate_glass_box_trajectory(t20, taxonomy))
     )
 
     passed = 0
@@ -486,7 +578,7 @@ def main() -> int:
     parser.add_argument(
         "--self-test",
         action="store_true",
-        help="Run 18 adversarial red-team mutation scenarios against the evaluator.",
+        help="Run 20 adversarial red-team mutation scenarios against the evaluator.",
     )
     args = parser.parse_args()
 
